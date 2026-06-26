@@ -113,7 +113,7 @@ func TestAddPermissionsAllScopedRolesDeniedOnNamespaceCluster(t *testing.T) {
 // Backstop: even if a namespaced principal somehow holds an ALL-scoped roles
 // grant (stale data, or an operator mutating an assigned role),
 // authorizeRoleScopes must not honor the ALL short-circuit — a write still
-// falls through to the MATCH ≤-effective check and is denied.
+// falls through to the MATCH must-already-hold check and is denied.
 func TestAuthorizeRoleScopesIgnoresAllGrantForNamespaced(t *testing.T) {
 	principal := &models.Principal{Username: "customer1:admin", UserType: "db", Namespace: "customer1"}
 	authorizer := authorization.NewMockAuthorizer(t)
