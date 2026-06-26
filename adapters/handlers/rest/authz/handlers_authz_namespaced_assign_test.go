@@ -30,8 +30,8 @@ import (
 )
 
 // nsAssignRoles is the role fixture for assignment tests: a namespaced caller's
-// own local role, a global template role within its envelope, and a global role
-// carrying a cluster permission it does not hold.
+// own local role, a global template role within the caller's permissions, and a
+// global role carrying a cluster permission it does not hold.
 func nsAssignRoles() map[string][]authorization.Policy {
 	return map[string][]authorization.Policy{
 		"customer1:editor": {collPolicy(authorization.CREATE, "customer1:Films")},
@@ -43,8 +43,8 @@ func nsAssignRoles() map[string][]authorization.Policy {
 // nsAssignHandler models a namespaced caller whose effective permissions cover
 // only its own namespace: USER_AND_GROUP_ASSIGN_AND_REVOKE is granted on its own
 // users, and AuthorizeSilent grants any resource carrying the caller's prefix
-// (so an in-envelope role passes the ≤-effective check and an out-of-envelope
-// one does not).
+// (so a role within the caller's permissions passes the must-already-hold check
+// and one beyond them does not).
 func nsAssignHandler(t *testing.T, ns string) (*authZHandlers, *MockControllerAndGetUsers) {
 	t.Helper()
 	prefix := ns + ":"
@@ -76,7 +76,7 @@ func nsAssignHandler(t *testing.T, ns string) (*authZHandlers, *MockControllerAn
 	}
 	controller := NewMockControllerAndGetUsers(t)
 	// One expectation per call arity: resolution looks roles up one at a time,
-	// the ≤-effective fetch passes the whole resolved slice.
+	// the must-already-hold fetch passes the whole resolved slice.
 	controller.On("GetRoles", mock.Anything).Return(getRoles, nil).Maybe()
 	controller.On("GetRoles", mock.Anything, mock.Anything).Return(getRoles, nil).Maybe()
 	controller.On("GetUsers", prefix+"bob").Return(map[string]apikey.UserView{prefix + "bob": {}}, nil).Maybe()
@@ -111,7 +111,7 @@ func TestAssignRoleToUserNamespaced(t *testing.T) {
 			},
 		},
 		{
-			name: "global template role in envelope",
+			name: "global template role within caller permissions",
 			role: "viewer",
 			assert: func(t *testing.T, res any) {
 				_, ok := res.(*authz.AssignRoleToUserOK)
@@ -119,7 +119,7 @@ func TestAssignRoleToUserNamespaced(t *testing.T) {
 			},
 		},
 		{
-			name: "global role beyond envelope",
+			name: "global role beyond caller permissions",
 			role: "admin",
 			assert: func(t *testing.T, res any) {
 				_, ok := res.(*authz.AssignRoleToUserForbidden)
@@ -148,9 +148,9 @@ func TestAssignRoleToUserNamespaced(t *testing.T) {
 	}
 }
 
-// A single request mixing an in-envelope role with an out-of-envelope one is
-// rejected wholesale: the ≤-effective check sees every assigned role's
-// permissions.
+// A single request mixing a role within the caller's permissions with one
+// beyond them is rejected wholesale: the must-already-hold check sees every
+// assigned role's permissions.
 func TestAssignRoleToUserNamespacedMixedEnvelope(t *testing.T) {
 	h, _ := nsAssignHandler(t, "customer1")
 	principal := &models.Principal{Username: "customer1:admin", UserType: "db", Namespace: "customer1"}
@@ -248,9 +248,9 @@ func TestAssignRoleToGroupGlobalCallerAllowed(t *testing.T) {
 	require.True(t, ok, "got %T", res)
 }
 
-// TestAssignRoleToGroupGlobalCallerEffectiveDeny pins the ≤-effective guard for
-// a non-root global caller: a role whose permissions it does not itself hold
-// cannot be assigned to a group.
+// TestAssignRoleToGroupGlobalCallerEffectiveDeny pins the must-already-hold
+// guard for a non-root global caller: a role whose permissions it does not
+// itself hold cannot be assigned to a group.
 func TestAssignRoleToGroupGlobalCallerEffectiveDeny(t *testing.T) {
 	authorizer := authorization.NewMockAuthorizer(t)
 	authorizer.On("Authorize", mock.Anything, mock.Anything, authorization.USER_AND_GROUP_ASSIGN_AND_REVOKE, mock.Anything).Return(nil)
@@ -273,7 +273,7 @@ func TestAssignRoleToGroupGlobalCallerEffectiveDeny(t *testing.T) {
 }
 
 // TestRevokeRoleFromGroupGlobalCallerAllowed pins the global-caller revoke path;
-// revoke carries no ≤-effective guard because revoking cannot escalate.
+// revoke carries no must-already-hold guard because revoking cannot escalate.
 func TestRevokeRoleFromGroupGlobalCallerAllowed(t *testing.T) {
 	authorizer := authorization.NewMockAuthorizer(t)
 	authorizer.On("Authorize", mock.Anything, mock.Anything, authorization.USER_AND_GROUP_ASSIGN_AND_REVOKE, mock.Anything).Return(nil)
