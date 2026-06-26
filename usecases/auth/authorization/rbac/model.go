@@ -327,17 +327,6 @@ func rewritePolicy(policy, prefix string, fixedNs bool) (string, bool) {
 	return rewritten, true
 }
 
-// globalCallerNeedsNoWidening reports whether a global caller's (ns == "")
-// request matches the policy literally rather than widening: true when it has
-// no ':', or is a users/<id> resource (a user id may contain ':', which is
-// part of the id, not a namespace prefix).
-func globalCallerNeedsNoWidening(reqObj string) bool {
-	if strings.HasPrefix(reqObj, namespacing.UsersPrefix) {
-		return true
-	}
-	return strings.IndexByte(reqObj, schema.NamespaceSeparator[0]) < 0
-}
-
 // weaviateKeyMatch runs the `/shards/#` vs `/shards/.*` carve-out then
 // KeyMatch5: a collection-level request must not match a per-tenant policy.
 func weaviateKeyMatch(reqObj, polObj string) bool {
@@ -358,9 +347,10 @@ func weaviateKeyMatch(reqObj, polObj string) bool {
 //   - ns == "" with an unqualified request, a users/<id> resource, or a
 //     non-namespaceable shape: no rewrite.
 func namespaceAwareMatcher(reqObj, polObj, ns string) bool {
-	// Trivial passthrough (see globalCallerNeedsNoWidening). Only
-	// collection/data/aliases segments treat ':' as a namespace boundary.
-	if ns == "" && globalCallerNeedsNoWidening(reqObj) {
+	// Trivial passthrough: a global caller that needs no widening matches the
+	// policy literally. Only collection/data/aliases/roles segments treat ':'
+	// as a namespace boundary.
+	if ns == "" && !namespacing.GlobalCallerWidens(reqObj) {
 		return weaviateKeyMatch(reqObj, polObj)
 	}
 
