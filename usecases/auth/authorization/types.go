@@ -698,8 +698,8 @@ var tenantSafeUserActions = []string{
 }
 
 // tenantSafeRoleActions is the role-management subset granted at MATCH scope.
-// Reads use the content-scope path; the matcher confines writes to the
-// caller's own namespace.
+// The matcher specializes roles/* to the caller's namespace, confining reads
+// and writes alike to it.
 var tenantSafeRoleActions = []string{
 	CreateRoles, ReadRoles, UpdateRoles, DeleteRoles,
 }
@@ -735,8 +735,9 @@ func tenantSafeAdminPermissions() []*models.Permission {
 			Roles:  AllRolesWithMatchScope,
 		})
 	}
-	// Role assignment is authorized on the user target, which the matcher
-	// confines to the caller's namespace.
+	// Safe because the assign handler requires the caller to already hold every
+	// permission the assigned role grants, projected into the target's namespace;
+	// the user-target match only confines which user, not which role.
 	assign := AssignAndRevokeUsers
 	perms = append(perms, &models.Permission{Action: &assign, Users: AllUsers})
 	return perms
