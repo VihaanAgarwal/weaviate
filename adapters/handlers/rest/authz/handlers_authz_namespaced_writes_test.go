@@ -132,7 +132,7 @@ func TestAddPermissionsNamespaced(t *testing.T) {
 	}
 }
 
-// TestAddPermissionsNamespacedEffectiveDeny pins the per-permission ≤-effective
+// TestAddPermissionsNamespacedEffectiveDeny pins the per-permission must-already-hold
 // MATCH check on the add path: a namespaced caller that may manage its own local
 // role at MATCH scope but does not hold the submitted permission gets 403. The
 // shared nsWriteHandler grants every own-namespace resource, so the deny arm
