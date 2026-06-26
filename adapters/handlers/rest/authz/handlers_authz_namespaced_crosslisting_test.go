@@ -226,7 +226,7 @@ func TestGetRolesForUserNamespacedStripsOwn(t *testing.T) {
 
 // TestGetRolesForUserNamespacedHidesReserved pins that when a namespaced admin
 // reads another user's roles, an operator-reserved global role is hidden even
-// though its in-envelope permission would otherwise pass the content gate.
+// though its permission, held by the caller, would otherwise pass the content gate.
 func TestGetRolesForUserNamespacedHidesReserved(t *testing.T) {
 	authorizer := nsCrossAuthorizer(t, "customer1")
 	authorizer.On("Authorize", mock.Anything, mock.Anything, authorization.READ, mock.Anything).Return(nil).Maybe()
