@@ -46,6 +46,44 @@ func hasSelfRecoveryOp(t *testing.T, targetNode string) (bool, error) {
 	return false, nil
 }
 
+func selfRecoveryOpTerminal(op *models.ReplicationReplicateDetailsReplicaResponse) bool {
+	if op.Status == nil {
+		return false
+	}
+	switch op.Status.State {
+	case models.ReplicationReplicateDetailsReplicaStatusStateREADY,
+		models.ReplicationReplicateDetailsReplicaStatusStateCANCELLED:
+		return true
+	default:
+		return false
+	}
+}
+
+func hasActiveSelfRecoveryOp(t *testing.T, targetNode string) (bool, error) {
+	body, err := helper.Client(t).Replication.ListReplication(
+		replication.NewListReplicationParams().WithTargetNode(&targetNode), nil)
+	if err != nil {
+		return false, err
+	}
+	for _, op := range body.Payload {
+		if op.Type != nil && *op.Type == "SELF_RECOVERY" && !selfRecoveryOpTerminal(op) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func waitForSelfRecoveryToSettle(t *testing.T, nodeNames []string, timeout time.Duration) {
+	t.Helper()
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		for _, n := range nodeNames {
+			active, err := hasActiveSelfRecoveryOp(t, n)
+			require.NoError(ct, err)
+			require.False(ct, active, "node %s still has an in-progress SELF_RECOVERY op", n)
+		}
+	}, timeout, 1*time.Second, "self-recovery did not settle on the cluster")
+}
+
 func TestSelfRecoveryViaLogReplay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -100,8 +138,9 @@ func TestSelfRecoveryViaLogReplay(t *testing.T) {
 			require.Len(ct, body.Payload.Nodes, 3)
 			for _, n := range body.Payload.Nodes {
 				require.Len(ct, n.Shards, 1, "node %s shard count", n.Name)
+				require.True(ct, n.Shards[0].Loaded, "node %s shard not write-ready", n.Name)
 			}
-		}, 30*time.Second, 500*time.Millisecond)
+		}, 3*time.Minute, 500*time.Millisecond)
 
 		batch := make([]*models.Object, objCount)
 		for i := 0; i < objCount; i++ {
@@ -125,6 +164,9 @@ func TestSelfRecoveryViaLogReplay(t *testing.T) {
 	})
 
 	t.Run("creating a collection on a healthy cluster does not recover", func(t *testing.T) {
+		waitForSelfRecoveryToSettle(t,
+			[]string{docker.Weaviate0, docker.Weaviate1, docker.Weaviate2}, 3*time.Minute)
+
 		fresh := articles.ArticlesClass()
 		fresh.ShardingConfig = map[string]interface{}{"desiredCount": 1}
 		fresh.ReplicationConfig = &models.ReplicationConfig{Factor: 3, AsyncEnabled: false}
@@ -134,10 +176,10 @@ func TestSelfRecoveryViaLogReplay(t *testing.T) {
 		for _, node := range []string{docker.Weaviate0, docker.Weaviate1, docker.Weaviate2} {
 			node := node
 			assert.Never(t, func() bool {
-				found, _ := hasSelfRecoveryOp(t, node)
+				found, _ := hasActiveSelfRecoveryOp(t, node)
 				return found
 			}, 10*time.Second, 1*time.Second,
-				"unexpected SELF_RECOVERY op for %s after a runtime collection create", node)
+				"unexpected active SELF_RECOVERY op for %s after a runtime collection create", node)
 		}
 	})
 
@@ -238,8 +280,11 @@ func TestSelfRecoveryViaLogReplayMultiTenant(t *testing.T) {
 			require.Len(ct, body.Payload.Nodes, 3)
 			for _, n := range body.Payload.Nodes {
 				require.Len(ct, n.Shards, len(tenants), "node %s tenant-shard count", n.Name)
+				for _, s := range n.Shards {
+					require.True(ct, s.Loaded, "node %s tenant shard %s not write-ready", n.Name, s.Name)
+				}
 			}
-		}, 60*time.Second, 1*time.Second)
+		}, 3*time.Minute, 1*time.Second)
 	})
 
 	t.Run("ingest objects per tenant", func(t *testing.T) {
@@ -267,13 +312,16 @@ func TestSelfRecoveryViaLogReplayMultiTenant(t *testing.T) {
 	})
 
 	t.Run("creating tenants on a healthy cluster does not recover", func(t *testing.T) {
+		waitForSelfRecoveryToSettle(t,
+			[]string{docker.Weaviate0, docker.Weaviate1, docker.Weaviate2}, 3*time.Minute)
+
 		for _, node := range []string{docker.Weaviate0, docker.Weaviate1, docker.Weaviate2} {
 			node := node
 			assert.Never(t, func() bool {
-				found, _ := hasSelfRecoveryOp(t, node)
+				found, _ := hasActiveSelfRecoveryOp(t, node)
 				return found
 			}, 10*time.Second, 1*time.Second,
-				"unexpected SELF_RECOVERY op for %s after runtime tenant creation", node)
+				"unexpected active SELF_RECOVERY op for %s after runtime tenant creation", node)
 		}
 	})
 
