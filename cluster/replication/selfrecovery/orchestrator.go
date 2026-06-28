@@ -830,6 +830,11 @@ func (o *Orchestrator) probePeer(ctx context.Context, peer string, ref ShardRef)
 			case codes.NotFound:
 				return false, true, nil
 			case codes.Unavailable:
+				// Peer recovering this same shard has no data: definitive-empty so an
+				// all-fresh formation breaks the deadlock instead of retrying forever.
+				if isPeerRecoveringErr(err) {
+					return false, true, nil
+				}
 				return false, false, fmt.Errorf("peer %q unavailable: %w", peer, err)
 			default:
 			}
@@ -847,6 +852,15 @@ func (o *Orchestrator) probePeer(ctx context.Context, peer string, ref ShardRef)
 		return false, true, nil
 	}
 	return true, true, nil
+}
+
+// isPeerRecoveringErr reports whether a peer's ListFiles error means it is
+// itself recovering the shard (so it has no data to copy).
+func isPeerRecoveringErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "is recovering")
 }
 
 // isShardAbsentErr is the rolling-upgrade fallback for peers not yet

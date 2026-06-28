@@ -28,6 +28,8 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/weaviate/weaviate/adapters/handlers/rest/clusterapi/grpc/generated/protocol"
 	"github.com/weaviate/weaviate/cluster/proto/api"
@@ -254,6 +256,47 @@ func TestProbeAndDecide_MixedUnreachableAndEmpty(t *testing.T) {
 	dec, err := o.probeAndDecide(context.Background(), ShardRef{Collection: "C", Shard: "S"})
 	require.NoError(t, err)
 	require.Equal(t, actionRetry, dec.action, "any unreachable peer + no data anywhere must yield retry, not empty fallback")
+}
+
+func TestProbeAndDecide_AllRecovering(t *testing.T) {
+	ns := &stubNodeSelector{
+		addrs: map[string]string{"peer1": "10.0.0.1", "peer2": "10.0.0.2"},
+		ports: map[string]int{"peer1": 50051, "peer2": 50051},
+	}
+	clientFactory := func(ctx context.Context, addr string) (copier.FileReplicationServiceClient, error) {
+		return &stubFileReplicationClient{
+			listFiles: func(ctx context.Context, in *protocol.ListFilesRequest) (*protocol.ListFilesResponse, error) {
+				return nil, status.Errorf(codes.Unavailable,
+					"shard %q on index %q is recovering: shard recovering from peer", in.ShardName, in.IndexName)
+			},
+		}, nil
+	}
+	o := newOrchestratorForTest(t, &stubRaft{}, stubSchema{replicas: []string{"self", "peer1", "peer2"}}, ns, clientFactory, stubPathResolver{root: t.TempDir()})
+
+	dec, err := o.probeAndDecide(context.Background(), ShardRef{Collection: "C", Shard: "S"})
+	require.NoError(t, err)
+	require.Equal(t, actionEmptyFallback, dec.action,
+		"every replica recovering the same shard must empty-fallback, not deadlock retrying each other")
+}
+
+func TestProbeAndDecide_AllIndexNotLoaded(t *testing.T) {
+	ns := &stubNodeSelector{
+		addrs: map[string]string{"peer1": "10.0.0.1", "peer2": "10.0.0.2"},
+		ports: map[string]int{"peer1": 50051, "peer2": 50051},
+	}
+	clientFactory := func(ctx context.Context, addr string) (copier.FileReplicationServiceClient, error) {
+		return &stubFileReplicationClient{
+			listFiles: func(ctx context.Context, in *protocol.ListFilesRequest) (*protocol.ListFilesResponse, error) {
+				return nil, status.Errorf(codes.Unavailable, "local index %q not loaded yet", in.IndexName)
+			},
+		}, nil
+	}
+	o := newOrchestratorForTest(t, &stubRaft{}, stubSchema{replicas: []string{"self", "peer1", "peer2"}}, ns, clientFactory, stubPathResolver{root: t.TempDir()})
+
+	dec, err := o.probeAndDecide(context.Background(), ShardRef{Collection: "C", Shard: "S"})
+	require.NoError(t, err)
+	require.Equal(t, actionRetry, dec.action,
+		"index-not-loaded is transient (peer may still hold data): retry, never empty-fallback")
 }
 
 func TestProbeAndDecide_NoOtherReplicas(t *testing.T) {

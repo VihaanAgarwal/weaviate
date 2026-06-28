@@ -344,6 +344,11 @@ func TestProbeErrorClassifiers(t *testing.T) {
 	require.True(t, isShardPresentButNotPausedErr(errors.New("shard \"S\" is not paused for transfer")))
 	require.False(t, isShardPresentButNotPausedErr(errors.New("connection refused")))
 	require.False(t, isShardPresentButNotPausedErr(nil))
+
+	require.True(t, isPeerRecoveringErr(errors.New("shard \"S\" on index \"C\" is recovering: shard recovering from peer")))
+	require.False(t, isPeerRecoveringErr(errors.New("local index \"C\" not loaded yet")))
+	require.False(t, isPeerRecoveringErr(errors.New("connection refused")))
+	require.False(t, isPeerRecoveringErr(nil))
 }
 
 func TestRestart_RejectsWhenLiveDirExists(t *testing.T) {
