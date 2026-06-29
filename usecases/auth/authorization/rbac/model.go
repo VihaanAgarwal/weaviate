@@ -391,6 +391,16 @@ func namespaceAwareMatcher(reqObj, polObj, ns string) bool {
 	//    or the two disagree on alias-ness (one is schema/data, the other
 	//    aliases), there's nothing meaningful to rewrite — defer to plain
 	//    KeyMatch5 (which returns false on a shape mismatch anyway).
+	//
+	//    KNOWN GAP: some class-bearing shapes carry a collection name that
+	//    FindNamespaceSegments doesn't recognize (backups, nodes, replicate).
+	//    For a namespaced caller these fall here and plain-match, so the policy
+	//    is NOT confined to the caller's namespace — a wildcard grant matches
+	//    any namespace's collection. Reachable only via an operator assigning
+	//    such a role (the built-in admin/viewer exclude these domains); an
+	//    operator's assignment isn't projected into the target's namespace
+	//    either. To close it, register the shape in FindNamespaceSegments so
+	//    the rewrite below confines it, or deny these shapes for ns != "".
 	if reqColEnd == 0 || polColEnd == 0 || reqHasAlias != polHasAlias {
 		return weaviateKeyMatch(reqObj, polObj)
 	}
